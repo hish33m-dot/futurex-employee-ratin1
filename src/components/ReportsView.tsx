@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { FileSpreadsheet, Search, Filter, Trash2, ShieldAlert } from 'lucide-react';
-import { Task } from '../types';
+import { Task, Employee } from '../types';
 import { formatDate, formatDuration, isToday, isThisWeek, isThisMonth, exportTasksToExcel } from '../utils';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -8,9 +8,10 @@ interface ReportsViewProps {
   tasks: Task[];
   onDeleteTaskHistory: (id: string) => void;
   userRole: 'admin' | 'supervisor' | 'employee';
+  employees?: Employee[];
 }
 
-export default function ReportsView({ tasks, onDeleteTaskHistory, userRole }: ReportsViewProps) {
+export default function ReportsView({ tasks, onDeleteTaskHistory, userRole, employees }: ReportsViewProps) {
   // Filters
   const [periodFilter, setPeriodFilter] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [searchQuery, setSearchQuery] = useState('');
@@ -46,7 +47,7 @@ export default function ReportsView({ tasks, onDeleteTaskHistory, userRole }: Re
   }, [tasks, periodFilter, searchQuery]);
 
   const handleExport = () => {
-    exportTasksToExcel(tasks, periodFilter);
+    exportTasksToExcel(tasks, periodFilter, employees);
   };
 
   const periodLabels = {

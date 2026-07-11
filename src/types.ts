@@ -38,6 +38,9 @@ export interface Task {
   pausedAt?: string; // ISO string when paused
   totalPausedMs?: number; // total accumulated pause duration in milliseconds
   pauseReason?: string; // reason for current/last pause
+  subscriberName?: string; // Subscriber name
+  subscriberPhone?: string; // Subscriber phone number
+  assignedDate?: string; // Date task was assigned
 }
 
 export interface LeaderboardEntry {

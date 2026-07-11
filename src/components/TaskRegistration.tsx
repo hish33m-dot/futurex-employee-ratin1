@@ -7,12 +7,29 @@ import { motion, AnimatePresence } from 'motion/react';
 interface TaskRegistrationProps {
   employees: Employee[];
   activeTasks: Task[];
-  onStartTask: (employeeId: string, taskType: TaskType, startTime: string, notes?: string) => void;
+  onStartTask: (
+    employeeId: string,
+    taskType: TaskType,
+    startTime: string,
+    notes?: string,
+    subscriberName?: string,
+    subscriberPhone?: string,
+    assignedDate?: string
+  ) => void;
   onCompleteTask: (id: string, endTime: string) => void;
   onPauseTask: (id: string, reason: string) => void;
   onResumeTask: (id: string) => void;
   onCancelActiveTask: (id: string) => void;
-  onRegisterCompletedTask: (employeeId: string, taskType: TaskType, startTime: string, endTime: string, notes?: string) => void;
+  onRegisterCompletedTask: (
+    employeeId: string,
+    taskType: TaskType,
+    startTime: string,
+    endTime: string,
+    notes?: string,
+    subscriberName?: string,
+    subscriberPhone?: string,
+    assignedDate?: string
+  ) => void;
   userRole: 'admin' | 'supervisor' | 'employee';
 }
 
@@ -34,6 +51,9 @@ export default function TaskRegistration({
   const [employeeId, setEmployeeId] = useState('');
   const [taskType, setTaskType] = useState<TaskType>(TaskType.Installation);
   const [notes, setNotes] = useState('');
+  const [subscriberName, setSubscriberName] = useState('');
+  const [subscriberPhone, setSubscriberPhone] = useState('');
+  const [assignedDateVal, setAssignedDateVal] = useState('');
 
   // Manual Edit flag and times
   const [manualStartTime, setManualStartTime] = useState(false);
@@ -71,6 +91,9 @@ export default function TaskRegistration({
     setManualStartTime(false);
     setError('');
     setSuccess('');
+    setSubscriberName('');
+    setSubscriberPhone('');
+    setAssignedDateVal(toLocalInputString(new Date()));
   }, [regMode, employees]);
 
   // Live timer tick for active tasks
@@ -99,9 +122,21 @@ export default function TaskRegistration({
     }
 
     const startISO = manualStartTime ? new Date(startTimeVal).toISOString() : new Date().toISOString();
-    onStartTask(employeeId, taskType, startISO, notes.trim() || undefined);
+    const assignedISO = assignedDateVal ? new Date(assignedDateVal).toISOString() : startISO;
+    onStartTask(
+      employeeId,
+      taskType,
+      startISO,
+      notes.trim() || undefined,
+      subscriberName.trim() || undefined,
+      subscriberPhone.trim() || undefined,
+      assignedISO
+    );
 
     setNotes('');
+    setSubscriberName('');
+    setSubscriberPhone('');
+    setAssignedDateVal(toLocalInputString(new Date()));
     setSuccess('تم تسجيل خروج الموظف وتفعيل المهمة بنجاح! 🚀');
     setManualStartTime(false);
     
@@ -132,15 +167,24 @@ export default function TaskRegistration({
       return;
     }
 
+    const startISO = new Date(startTimeVal).toISOString();
+    const assignedISO = assignedDateVal ? new Date(assignedDateVal).toISOString() : startISO;
+
     onRegisterCompletedTask(
       employeeId,
       taskType,
-      new Date(startTimeVal).toISOString(),
+      startISO,
       new Date(endTimeVal).toISOString(),
-      notes.trim() || undefined
+      notes.trim() || undefined,
+      subscriberName.trim() || undefined,
+      subscriberPhone.trim() || undefined,
+      assignedISO
     );
 
     setNotes('');
+    setSubscriberName('');
+    setSubscriberPhone('');
+    setAssignedDateVal(toLocalInputString(new Date()));
     setSuccess('تم تسجيل المهمة المنجزة وإضافة نقاط التقييم بنجاح! 🎉');
     
     setTimeout(() => setSuccess(''), 3000);
@@ -331,6 +375,45 @@ export default function TaskRegistration({
                   </div>
                 </div>
               )}
+
+              {/* Subscriber Details */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">اسم المشترك (اختياري)</label>
+                  <input
+                    type="text"
+                    value={subscriberName}
+                    onChange={(e) => setSubscriberName(e.target.value)}
+                    placeholder="مثال: أحمد علي"
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-blue-700 focus:ring-2 focus:ring-blue-100 outline-none text-slate-800 font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">هاتف المشترك (اختياري)</label>
+                  <input
+                    type="text"
+                    value={subscriberPhone}
+                    onChange={(e) => setSubscriberPhone(e.target.value)}
+                    placeholder="مثال: 07701234567"
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-blue-700 focus:ring-2 focus:ring-blue-100 outline-none text-slate-800 font-medium text-left font-mono"
+                    dir="ltr"
+                  />
+                </div>
+              </div>
+
+              {/* Assigned Date & Time */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">تاريخ وتوقيت الإسناد (اختياري)</label>
+                <div className="relative">
+                  <input
+                    type="datetime-local"
+                    value={assignedDateVal}
+                    onChange={(e) => setAssignedDateVal(e.target.value)}
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-blue-700 focus:ring-2 focus:ring-blue-100 outline-none text-slate-800"
+                  />
+                  <Calendar className="absolute left-3 top-3.5 w-4 h-4 text-slate-400 pointer-events-none" />
+                </div>
+              </div>
 
               {/* Optional Notes */}
               <div>

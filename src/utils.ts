@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { Task, TaskType, TASK_POINTS } from './types';
+import { Task, TaskType, TASK_POINTS, Employee } from './types';
 
 // Calculate points for completed task based on duration and type
 export function calculateTaskPoints(taskType: TaskType, durationMinutes: number): number {
@@ -110,12 +110,13 @@ export function isThisMonth(isoString: string): boolean {
 }
 
 // Generate reports filtered by selection & export to professional excel sheet
-export function exportTasksToExcel(tasks: Task[], filterType: 'daily' | 'weekly' | 'monthly') {
+export function exportTasksToExcel(tasks: Task[], filterType: 'daily' | 'weekly' | 'monthly', employees?: Employee[]) {
   const filtered = tasks.filter(task => {
     if (task.status !== 'completed') return false;
-    if (filterType === 'daily') return isToday(task.startTime);
-    if (filterType === 'weekly') return isThisWeek(task.startTime);
-    return isThisMonth(task.startTime);
+    const dateStr = task.endTime || task.startTime;
+    if (filterType === 'daily') return isToday(dateStr);
+    if (filterType === 'weekly') return isThisWeek(dateStr);
+    return isThisMonth(dateStr);
   });
 
   const labelMap = {
@@ -124,45 +125,326 @@ export function exportTasksToExcel(tasks: Task[], filterType: 'daily' | 'weekly'
     monthly: 'الشهري'
   };
 
-  const excelRows = filtered.map((task, index) => {
-    const start = new Date(task.startTime).getTime();
-    const end = task.endTime ? new Date(task.endTime).getTime() : start;
-    const activeMs = (end - start) - (task.totalPausedMs || 0);
-    const activeMins = Math.max(0, Math.round(activeMs / 60000));
-    const activeDurationText = activeMins < 1 ? 'أقل من دقيقة' : `${activeMins} دقيقة`;
-    
-    const pauseMins = task.totalPausedMs ? Math.max(1, Math.round(task.totalPausedMs / 60000)) : 0;
-    const pauseDurationText = pauseMins > 0 ? `${pauseMins} دقيقة` : '0 دقيقة';
+  // Get all unique employees from system list, or extract from tasks if empty
+  const employeeMap = new Map<string, { id: string, name: string, phone: string }>();
+  if (employees) {
+    employees.forEach(emp => {
+      employeeMap.set(emp.id, { id: emp.id, name: emp.name, phone: emp.phone || '-' });
+    });
+  }
+  
+  filtered.forEach(task => {
+    if (!employeeMap.has(task.employeeId)) {
+      employeeMap.set(task.employeeId, { id: task.employeeId, name: task.employeeName, phone: '-' });
+    }
+  });
 
-    return {
-      'ت': index + 1,
-      'اسم الموظف': task.employeeName,
-      'نوع المهمة': task.taskType,
-      'وقت البدء': formatDate(task.startTime),
-      'وقت الانتهاء': task.endTime ? formatDate(task.endTime) : 'غير مكتمل',
-      'مدة العمل الفعلي': activeDurationText,
-      'مدة التوقف المؤقت': pauseDurationText,
-      'سبب التوقف': task.pauseReason || 'لا يوجد',
-      'النقاط المستحقة': task.points,
-      'ملاحظات': task.notes || 'لا يوجد'
+  // Setup stats objects for each employee
+  const employeeStats: Record<string, {
+    id: string;
+    name: string;
+    totalPoints: number;
+    completedTasksCount: number;
+    installCount: number;
+    maintenanceCount: number;
+    withdrawalCount: number;
+    portsCount: number;
+    clickCount: number;
+    deliveryCount: number;
+    supportCount: number;
+    totalDurationMinutes: number;
+    averageDurationMinutes: number;
+    tasks: Task[];
+  }> = {};
+
+  employeeMap.forEach((emp, empId) => {
+    employeeStats[empId] = {
+      id: empId,
+      name: emp.name,
+      totalPoints: 0,
+      completedTasksCount: 0,
+      installCount: 0,
+      maintenanceCount: 0,
+      withdrawalCount: 0,
+      portsCount: 0,
+      clickCount: 0,
+      deliveryCount: 0,
+      supportCount: 0,
+      totalDurationMinutes: 0,
+      averageDurationMinutes: 0,
+      tasks: []
     };
   });
 
-  // Create workbook and worksheet
-  const worksheet = XLSX.utils.json_to_sheet(excelRows);
-  
-  // Configure RTL for sheet display
+  // Calculate scores and counts per employee
+  filtered.forEach(task => {
+    const stats = employeeStats[task.employeeId];
+    if (!stats) return;
+
+    stats.completedTasksCount += 1;
+    stats.totalPoints += task.points;
+    stats.tasks.push(task);
+
+    // Track Task Type counts (translating correctly to counts)
+    if (task.taskType === TaskType.Installation) stats.installCount += 1;
+    else if (task.taskType === TaskType.Maintenance) stats.maintenanceCount += 1;
+    else if (task.taskType === TaskType.Collection) stats.withdrawalCount += 1;
+    else if (task.taskType === TaskType.Ports) stats.portsCount += 1;
+    else if (task.taskType === TaskType.Click) stats.clickCount += 1;
+    else if (task.taskType === TaskType.Delivery) stats.deliveryCount += 1;
+    else if (task.taskType === TaskType.Support) stats.supportCount += 1;
+
+    // Duration calculation
+    const start = new Date(task.startTime).getTime();
+    const end = task.endTime ? new Date(task.endTime).getTime() : start;
+    const activeMs = (end - start) - (task.totalPausedMs || 0);
+    const mins = Math.max(0, Math.round(activeMs / 60000));
+    stats.totalDurationMinutes += mins;
+  });
+
+  // Calculate averages
+  employeeMap.forEach((emp, empId) => {
+    const stats = employeeStats[empId];
+    if (stats && stats.completedTasksCount > 0) {
+      stats.averageDurationMinutes = Math.round(stats.totalDurationMinutes / stats.completedTasksCount);
+    }
+  });
+
+  // Sort employees by Points descending, with tie-breaker by task count
+  const sortedEmployees = Object.values(employeeStats).sort((a, b) => {
+    if (b.totalPoints !== a.totalPoints) {
+      return b.totalPoints - a.totalPoints;
+    }
+    return b.completedTasksCount - a.completedTasksCount;
+  });
+
+  // Sort each employee's tasks in chronological order (earliest to latest)
+  sortedEmployees.forEach(emp => {
+    emp.tasks.sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+  });
+
+  // Prepare 2D Array for SheetJS
+  const worksheetData: any[][] = [];
+
+  // Sheet Headers
+  worksheetData.push([`تقرير الأداء الميداني والتقييم - المخطط ${labelMap[filterType]}`]);
+  worksheetData.push([`تاريخ التصدير: ${new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`]);
+  worksheetData.push([]); // Spacer row
+
+  // Loop through and write each ranked employee card block
+  sortedEmployees.forEach((emp, index) => {
+    const rankNum = index + 1;
+
+    // Employee main metrics header
+    worksheetData.push([
+      "الترتيب (المرتبة)",
+      "اسم الموظف المبادر",
+      "إجمالي نقاط التقييم",
+      "المهام المكتملة",
+      "عدد التنصيب",
+      "عدد الصيانة",
+      "عدد السحب",
+      "عدد المنافذ",
+      "عدد الكلك",
+      "عدد الدلفري",
+      "عدد الدعم",
+      "متوسط مدة المهمة"
+    ]);
+
+    // Employee values row
+    worksheetData.push([
+      `المركز #${rankNum}`,
+      emp.name,
+      `${emp.totalPoints} نقطة`,
+      `${emp.completedTasksCount} مهمة`,
+      emp.installCount,
+      emp.maintenanceCount,
+      emp.withdrawalCount,
+      emp.portsCount,
+      emp.clickCount,
+      emp.deliveryCount,
+      emp.supportCount,
+      emp.completedTasksCount > 0 ? `${emp.averageDurationMinutes} دقيقة` : '-'
+    ]);
+
+    // Subscriber task logs title
+    worksheetData.push([
+      "",
+      `تفاصيل وسجلات المهام المنجزة للموظف (${emp.name}) بالترتيب الزمني:`
+    ]);
+
+    // Task details headers
+    worksheetData.push([
+      "", // spacing indent column
+      "رقم المهمة",
+      "اسم المشترك",
+      "رقم الهاتف",
+      "نوع المهمة",
+      "تاريخ الإسناد",
+      "وقت البدء",
+      "وقت الانتهاء",
+      "مدة العمل الفعلي",
+      "مدة التوقف المؤقت",
+      "النقاط المستحقة",
+      "حالة المهمة"
+    ]);
+
+    // Task details records
+    if (emp.tasks.length === 0) {
+      worksheetData.push([
+        "",
+        "-",
+        "لا توجد عمليات مسجلة ومكتملة لهذا الموظف خلال الفترة المحددة",
+        "-",
+        "-",
+        "-",
+        "-",
+        "-",
+        "-",
+        "-",
+        "-",
+        "-"
+      ]);
+    } else {
+      emp.tasks.forEach((task, tIndex) => {
+        const start = new Date(task.startTime).getTime();
+        const end = task.endTime ? new Date(task.endTime).getTime() : start;
+        const activeMs = (end - start) - (task.totalPausedMs || 0);
+        const activeMins = Math.max(0, Math.round(activeMs / 60000));
+        const activeDurationText = activeMins < 1 ? 'أقل من دقيقة' : `${activeMins} دقيقة`;
+        
+        const pauseMins = task.totalPausedMs ? Math.max(1, Math.round(task.totalPausedMs / 60000)) : 0;
+        const pauseDurationText = pauseMins > 0 ? `${pauseMins} دقيقة` : '0 دقيقة';
+
+        worksheetData.push([
+          "", // Indent
+          tIndex + 1,
+          task.subscriberName || '-',
+          task.subscriberPhone || '-',
+          task.taskType,
+          formatDate(task.assignedDate || task.startTime),
+          formatDate(task.startTime),
+          task.endTime ? formatDate(task.endTime) : 'غير مكتمل',
+          activeDurationText,
+          pauseDurationText,
+          `${task.points} ن`,
+          'مكتمل'
+        ]);
+      });
+    }
+
+    // Spacer block
+    worksheetData.push([]);
+    worksheetData.push([]);
+  });
+
+  // Calculate high quality analytics for Grand Summary
+  const dailyScores: Record<string, number> = {};
+  const weeklyScores: Record<string, number> = {};
+  const monthlyScores: Record<string, number> = {};
+  const employeeIdToName: Record<string, string> = {};
+
+  filtered.forEach(task => {
+    const empId = task.employeeId;
+    employeeIdToName[empId] = task.employeeName;
+    
+    // Group Daily YYYY-MM-DD
+    const dateStr = task.startTime.split('T')[0];
+    const dailyKey = `${empId}_${dateStr}`;
+    dailyScores[dailyKey] = (dailyScores[dailyKey] || 0) + task.points;
+    
+    // Group Weekly YYYY-MM-DD start of week
+    const d = new Date(task.startTime);
+    const day = d.getDay();
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+    const startOfWeek = new Date(d.setDate(diff));
+    const weekStr = startOfWeek.toISOString().split('T')[0];
+    const weeklyKey = `${empId}_${weekStr}`;
+    weeklyScores[weeklyKey] = (weeklyScores[weeklyKey] || 0) + task.points;
+    
+    // Group Monthly YYYY-MM
+    const monthStr = task.startTime.substring(0, 7);
+    const monthlyKey = `${empId}_${monthStr}`;
+    monthlyScores[monthlyKey] = (monthlyScores[monthlyKey] || 0) + task.points;
+  });
+
+  let bestDailyScore = 0;
+  let bestDailyEmployee = 'لا يوجد';
+  let bestDailyDate = '-';
+  Object.entries(dailyScores).forEach(([key, score]) => {
+    if (score > bestDailyScore) {
+      bestDailyScore = score;
+      const [empId, date] = key.split('_');
+      bestDailyEmployee = employeeIdToName[empId] || 'موظف مجهول';
+      bestDailyDate = date;
+    }
+  });
+
+  let bestWeeklyScore = 0;
+  let bestWeeklyEmployee = 'لا يوجد';
+  let bestWeeklyDetails = '-';
+  Object.entries(weeklyScores).forEach(([key, score]) => {
+    if (score > bestWeeklyScore) {
+      bestWeeklyScore = score;
+      const [empId, weekStart] = key.split('_');
+      bestWeeklyEmployee = employeeIdToName[empId] || 'موظف مجهول';
+      bestWeeklyDetails = `الأسبوع من ${weekStart}`;
+    }
+  });
+
+  let bestMonthlyScore = 0;
+  let bestMonthlyEmployee = 'لا يوجد';
+  let bestMonthlyDetails = '-';
+  Object.entries(monthlyScores).forEach(([key, score]) => {
+    if (score > bestMonthlyScore) {
+      bestMonthlyScore = score;
+      const [empId, month] = key.split('_');
+      bestMonthlyEmployee = employeeIdToName[empId] || 'موظف مجهول';
+      bestMonthlyDetails = `شهر ${month}`;
+    }
+  });
+
+  // Build grand summary section rows
+  worksheetData.push(["========================================================================================="]);
+  worksheetData.push(["ملخص تقرير الأداء الميداني العام والتقييم المتكامل للفترة"]);
+  worksheetData.push(["========================================================================================="]);
+  worksheetData.push(["إجمالي عدد الكوادر والموظفين بالتقرير", sortedEmployees.length]);
+  worksheetData.push(["إجمالي عدد العمليات والمهام المكتملة", filtered.length]);
+  worksheetData.push(["إجمالي نقاط التقييم الموزعة", filtered.reduce((s, t) => s + t.points, 0)]);
+
+  const topEmpObj = sortedEmployees[0];
+  if (topEmpObj && topEmpObj.totalPoints > 0) {
+    worksheetData.push(["أفضل موظف أداءً وصاحب الصدارة", `${topEmpObj.name} (بمجموع ${topEmpObj.totalPoints} نقطة)`]);
+  } else {
+    worksheetData.push(["أفضل موظف أداءً وصاحب الصدارة", "لا يوجد"]);
+  }
+
+  worksheetData.push(["أفضل نتيجة نقاط يومية مسجلة لموظف", bestDailyScore > 0 ? `${bestDailyEmployee} - ${bestDailyScore} نقطة بتاريخ ${bestDailyDate}` : "لا يوجد"]);
+  worksheetData.push(["أفضل نتيجة نقاط أسبوعية مسجلة لموظف", bestWeeklyScore > 0 ? `${bestWeeklyEmployee} - ${bestWeeklyScore} نقطة (${bestWeeklyDetails})` : "لا يوجد"]);
+  worksheetData.push(["أفضل نتيجة نقاط شهرية مسجلة لموظف", bestMonthlyScore > 0 ? `${bestMonthlyEmployee} - ${bestMonthlyScore} نقطة (${bestMonthlyDetails})` : "لا يوجد"]);
+  worksheetData.push(["========================================================================================="]);
+
+  // Convert 2D Array to SheetJS Worksheet
+  const worksheet = XLSX.utils.aoa_to_sheet(worksheetData);
+
+  // Configure RTL for arabic display in Excel
   if (!worksheet['!views']) worksheet['!views'] = [];
   worksheet['!views'].push({ RTL: true });
 
-  // Columns Width Autofit
-  const maxProps = [5, 25, 15, 30, 30, 20, 20, 25, 15, 30];
+  // Align Title and Subtitle across 12 columns
+  worksheet['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 11 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 11 } }
+  ];
+
+  // Set highly professional, readable column widths
+  const maxProps = [15, 25, 20, 20, 15, 25, 25, 25, 20, 20, 15, 15];
   worksheet['!cols'] = maxProps.map(width => ({ wch: width }));
 
+  // Create workbook & write file
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, `تقرير المهام ${labelMap[filterType]}`);
+  XLSX.utils.book_append_sheet(workbook, worksheet, `تقرير الأداء ${labelMap[filterType]}`);
 
-  // Save the file
   const dateStr = new Date().toISOString().split('T')[0];
   XLSX.writeFile(workbook, `FutureX_Report_${filterType}_${dateStr}.xlsx`);
 }

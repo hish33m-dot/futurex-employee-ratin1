@@ -89,7 +89,15 @@ export default function App() {
   };
 
   // 2. Task Actions
-  const handleStartTask = (employeeId: string, taskType: TaskType, startTime: string, notes?: string) => {
+  const handleStartTask = (
+    employeeId: string,
+    taskType: TaskType,
+    startTime: string,
+    notes?: string,
+    subscriberName?: string,
+    subscriberPhone?: string,
+    assignedDate?: string
+  ) => {
     const employeeName = employees.find(e => e.id === employeeId)?.name || 'موظف مجهول';
     const newTask: Task = {
       id: `task-${Date.now()}`,
@@ -99,7 +107,10 @@ export default function App() {
       startTime,
       status: 'active',
       points: TASK_POINTS[taskType],
-      notes
+      notes,
+      subscriberName,
+      subscriberPhone,
+      assignedDate: assignedDate || startTime
     };
     const updated = [newTask, ...tasks];
     updateTasksAndPersist(updated);
@@ -178,7 +189,10 @@ export default function App() {
     taskType: TaskType,
     startTime: string,
     endTime: string,
-    notes?: string
+    notes?: string,
+    subscriberName?: string,
+    subscriberPhone?: string,
+    assignedDate?: string
   ) => {
     const employeeName = employees.find(e => e.id === employeeId)?.name || 'موظف مجهول';
     const durationMs = new Date(endTime).getTime() - new Date(startTime).getTime();
@@ -194,7 +208,10 @@ export default function App() {
       endTime,
       status: 'completed',
       points: calculatedPoints,
-      notes
+      notes,
+      subscriberName,
+      subscriberPhone,
+      assignedDate: assignedDate || startTime
     };
     const updated = [newTask, ...tasks];
     updateTasksAndPersist(updated);
@@ -338,6 +355,7 @@ export default function App() {
               tasks={tasks}
               onDeleteTaskHistory={handleDeleteTaskHistory}
               userRole={userRole}
+              employees={employees}
             />
           )}
 
